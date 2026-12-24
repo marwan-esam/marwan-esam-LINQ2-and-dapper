@@ -1,5 +1,4 @@
-﻿using System.Diagnostics.Contracts;
-using LmsLinq;
+﻿using LmsLinq;
 using LmsLinq.Data;
 using LmsLinq.Models;
 
@@ -31,5 +30,42 @@ if (q01AiCourses is not null)
     }
 }
 
+// Q02
+Console.WriteLine("=== Q02 ===");
+
+var q02 = db.SectionList
+    .Where(section => section.Term.TermCode == "2026-SPRING"
+                      && section.Course.Department.Code == "CS"
+    )
+    .SelectMany(section => section.Instructors, (section, sectionInstructor) => new
+    {
+        SectionId = section.Id,
+        CourseId = section.CourseId,
+        Instructor = sectionInstructor.Instructor
+    })
+    .GroupBy(row => new
+    {
+        row.Instructor.Id,
+        row.Instructor.User.FirstName,
+        row.Instructor.User.LastName,
+        row.Instructor.AcademicTitle
+    })
+    .Select(group =>
+        new CsInstructor(
+            FullName: $"{group.Key.FirstName} {group.Key.LastName}",
+            AcademicTitle: group.Key.AcademicTitle ?? "TBD",
+            Sections: group.Count(),
+            DifferentCourses: group.Select(row => row.CourseId).Distinct().Count()
+        )
+    )
+    .OrderByDescending(instructor => instructor.Sections)
+    .ThenBy(instructor => instructor.FullName);
+foreach (var instructor in q02)
+{
+    Console.WriteLine(
+        $"{instructor.FullName} | {instructor.AcademicTitle} | {instructor.Sections} | {instructor.DifferentCourses}");
+}
+
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
+record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
