@@ -66,6 +66,34 @@ foreach (var instructor in q02)
         $"{instructor.FullName} | {instructor.AcademicTitle} | {instructor.Sections} | {instructor.DifferentCourses}");
 }
 
+// Q03
+Console.WriteLine("=== Q03 ===");
+
+var q03 = db.EnrollmentList
+    .Where(enrollment => enrollment.FinalScore.HasValue)
+    .GroupBy(enrollment => new
+    {
+        DepartmentCode = enrollment.Section.Course.Department.Code,
+        TermCode = enrollment.Section.Term.TermCode,
+        StartDate = enrollment.Section.Term.StartDate
+    }, (enrollment) => enrollment.FinalScore)
+    .Select(group => new
+    {
+        group.Key.TermCode,
+        group.Key.DepartmentCode,
+        group.Key.StartDate,
+        Graded = group.Count(),
+        AverageScore = group.Average()
+    })
+    .Where(row => row.Graded >= 50)
+    .OrderBy(row => row.StartDate)
+    .ThenByDescending(row => row.AverageScore);
+
+foreach (var row in q03)
+{
+    Console.WriteLine($"{row.TermCode} | {row.DepartmentCode} | {row.Graded} | {row.AverageScore:F2}");
+}
+
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
