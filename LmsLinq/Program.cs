@@ -94,6 +94,36 @@ foreach (var row in q03)
     Console.WriteLine($"{row.TermCode} | {row.DepartmentCode} | {row.Graded} | {row.AverageScore:F2}");
 }
 
+// Q04
+Console.WriteLine("=== Q04 ===");
+
+var q04 = db.InvoiceList
+    .AggregateBy(
+        keySelector: invoice =>
+        {
+            var fullName = $"{invoice.Student.User.FirstName} {invoice.Student.User.LastName}";
+            return (StudentNumber: invoice.Student.StudentNumber, StudentName: fullName);
+        },
+        seed: (Owed: 0m, Invoices: 0),
+        func: (tuple, invoice) =>
+            (Owed: tuple.Owed + invoice.TotalAmount - invoice.PaidAmount, Invoices: tuple.Invoices + 1)
+    )
+    .Select(pair => new
+    {
+        StudentNumber = pair.Key.StudentNumber,
+        StudentName = pair.Key.StudentName,
+        Owed = pair.Value.Owed,
+        Invoices = pair.Value.Invoices
+    })
+    .Where(student => student.Owed > 15000m)
+    .OrderByDescending(student => student.Owed)
+    .ThenBy(student => student.StudentNumber);
+
+foreach (var student in q04)
+{
+    Console.WriteLine($"{student.StudentNumber} | {student.StudentName} | {student.Invoices} | {student.Owed:N0}");
+}
+
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
