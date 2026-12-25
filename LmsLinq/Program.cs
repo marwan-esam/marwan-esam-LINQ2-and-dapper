@@ -1,4 +1,6 @@
-﻿using LmsLinq;
+﻿using System.ComponentModel;
+using System.Runtime.Intrinsics.X86;
+using LmsLinq;
 using LmsLinq.Data;
 using LmsLinq.Models;
 
@@ -152,6 +154,46 @@ var q05 = db.AcademicTermList
 foreach (var term in q05)
 {
     Console.WriteLine($"{term.TermCode} | {term.Invoices} | {term.Billed:N0} | {term.Collected:N0}");
+}
+
+// Q06
+Console.WriteLine("=== Q06 ===");
+
+var q06 = db.EnrollmentList
+    .Where(enrollment => enrollment.EnrollmentStatus.Code == "FAILED")
+    .Join(db.EnrollmentList.Where(enrollment => enrollment.EnrollmentStatus.Code == "COMPLETED"),
+        enrollment => new { enrollment.Student.StudentNumber, enrollment.Section.Course.Code },
+        enrollment => new { enrollment.Student.StudentNumber, enrollment.Section.Course.Code },
+        (failed, passed) => new
+        {
+            failed.Student.StudentNumber,
+            CourseCode = failed.Section.Course.Code,
+            FirstEnrollmentTermStartDate = failed.Section.Term.StartDate,
+            FirstEnrollmentTermCode = failed.Section.Term.TermCode,
+            passed.FinalScore,
+            SecondEnrollmentTermCode = passed.Section.Term.TermCode,
+            SecondEnrollmentTermStartDate = passed.Section.Term.StartDate
+        }
+    )
+    .Where(row => row.FirstEnrollmentTermStartDate < row.SecondEnrollmentTermStartDate 
+                  && row.FinalScore.HasValue
+    )
+    .OrderBy(row => row.FirstEnrollmentTermStartDate)
+    .DistinctBy(row => new{row.StudentNumber, row.CourseCode})
+    .OrderBy(row => row.StudentNumber)
+    .ThenBy(row => row.CourseCode)
+    .Select(row => new
+    {
+        StudentNumber = row.StudentNumber,
+        CourseCode = row.CourseCode,
+        FailedIn = row.FirstEnrollmentTermCode,
+        PassedIn = row.SecondEnrollmentTermCode,
+        PassingScore = row.FinalScore ?? 0m
+    });
+
+foreach (var student in q06)
+{
+    Console.WriteLine($"{student.StudentNumber} | {student.CourseCode} | {student.FailedIn} | {student.PassedIn} | {student.PassingScore:F2}");
 }
     
 
