@@ -124,6 +124,37 @@ foreach (var student in q04)
     Console.WriteLine($"{student.StudentNumber} | {student.StudentName} | {student.Invoices} | {student.Owed:N0}");
 }
 
+// Q05
+Console.WriteLine("=== Q05 ===");
+
+var q05 = db.AcademicTermList
+    .LeftJoin(db.InvoiceList,
+        term => term.Id,
+        invoice => invoice.TermId,
+        (term, invoice) => new
+        {
+            term.StartDate,
+            term.TermCode,
+            invoice?.TotalAmount,
+            invoice?.PaidAmount,
+        }
+    )
+    .GroupBy(row => new { row.TermCode, row.StartDate })
+    .OrderBy(group => group.Key.StartDate)
+    .Select(group => new
+    {
+        TermCode = group.Key.TermCode,
+        Invoices = group.Count(row => row.TotalAmount.HasValue),
+        Billed = group.Sum(row => row.TotalAmount ?? 0m),
+        Collected = group.Sum(row => row.PaidAmount ?? 0m)
+    });
+
+foreach (var term in q05)
+{
+    Console.WriteLine($"{term.TermCode} | {term.Invoices} | {term.Billed:N0} | {term.Collected:N0}");
+}
+    
+
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
