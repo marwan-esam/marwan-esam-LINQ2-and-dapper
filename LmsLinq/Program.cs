@@ -195,7 +195,40 @@ foreach (var student in q06)
 {
     Console.WriteLine($"{student.StudentNumber} | {student.CourseCode} | {student.FailedIn} | {student.PassedIn} | {student.PassingScore:F2}");
 }
-    
+
+// Q07
+Console.WriteLine("=== Q07 ===");
+
+var q07Student = db.StudentList
+    .FirstOrDefault(student => student.StudentNumber == "S202000001");
+
+var q07StudentActiveMembership = q07Student?.Memberships
+    .SingleOrDefault(membership => membership.IsActive);
+
+var q07CompletedCoursesIds = q07StudentActiveMembership?.Enrollments
+    .Where(enrollment => enrollment.EnrollmentStatus.Code == "COMPLETED")
+    .Select(enrollment => enrollment.Section.CourseId);
+
+var q07RequiredCourses = db.ProgramCourseList
+    .Where(programCourse => programCourse.ProgramId == q07StudentActiveMembership?.ProgramId && programCourse.IsRequired)
+    .ExceptBy(
+        q07CompletedCoursesIds ?? [],
+        programCourse => programCourse.CourseId
+    )
+    .Select(course => new
+    {
+        course.RecommendedTerm,
+        CourseCode = course.Course.Code,
+        CourseTitle = course.Course.Title
+    })
+    .OrderBy(course => course.RecommendedTerm)
+    .ThenBy(course => course.CourseCode);
+
+foreach (var course in q07RequiredCourses)
+{
+    Console.WriteLine($"{course.RecommendedTerm} | {course.CourseCode} | {course.CourseTitle}");
+}
+
 
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
