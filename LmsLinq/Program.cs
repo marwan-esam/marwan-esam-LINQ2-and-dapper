@@ -386,6 +386,38 @@ foreach (var program in q12)
 {
     Console.WriteLine($"{program.ProgramCode} | {program.StudyPath}");
 }
+
+// Q13
+Console.WriteLine("=== Q13 ===");
+
+var q13CoursesWithMoreThanOneSection = db.CourseList
+    .Where(course => course.Department.Code == "CS")
+    .Select(course => new
+    {
+        CourseCode = course.Code,
+        Sections = course.Sections.Where(section => section.Term.TermCode == "2026-SPRING").ToList()
+    })
+    .Where(course => course.Sections.Count > 1)
+    .Select(course => new
+    {
+        course.CourseCode,
+        BusiestSection = course.Sections.MaxBy(section => section.Enrollments.Count)!,
+        QuitestSection = course.Sections.MinBy(section => section.Enrollments.Count)!
+    })
+    .Select(course => new
+    {
+        CourseCode = course.CourseCode,
+        BusiestSection = course.BusiestSection.SectionCode,
+        BusiestSectionStudents = course.BusiestSection.Enrollments.Count,
+        QuitestSection = course.QuitestSection.SectionCode,
+        QuitestSectionStudents = course.QuitestSection.Enrollments.Count
+    })
+    .OrderBy(course => course.CourseCode);
+
+foreach (var course in q13CoursesWithMoreThanOneSection)
+{
+    Console.WriteLine($"{course.CourseCode} | {course.BusiestSection} | {course.BusiestSectionStudents} | {course.QuitestSection} | {course.QuitestSectionStudents}");
+}
     
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
