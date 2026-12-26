@@ -418,7 +418,30 @@ foreach (var course in q13CoursesWithMoreThanOneSection)
 {
     Console.WriteLine($"{course.CourseCode} | {course.BusiestSection} | {course.BusiestSectionStudents} | {course.QuitestSection} | {course.QuitestSectionStudents}");
 }
-    
+
+// Q14
+Console.WriteLine("=== Q14 ===");
+
+var q14 = db.SectionList
+    .Where(section => section.Course.Code == "CS101" && section.Term.TermCode == "2026-SPRING")
+    .SelectMany(section => section.Enrollments.Where(enrollment => enrollment.EnrollmentStatus.Code == "ENROLLED"))
+    .OrderBy(enrollment => enrollment.Student.User.LastName)
+    .ThenBy(enrollment => enrollment.Student.User.FirstName)
+    .ThenBy(enrollment => enrollment.Student.StudentNumber)
+    .Select(enrollment => enrollment.Student.StudentNumber)
+    .Chunk(40)
+    .Select((hall, index) => new
+    {
+        Hall = $"Hall {index + 1}",
+        SeatsUsed = hall.Length,
+        FirstStudent = hall[0],
+        LastStudent = hall[^1]
+    });
+
+foreach (var hall in q14)
+{
+    Console.WriteLine($"{hall.Hall} | {hall.SeatsUsed} | {hall.FirstStudent} | {hall.LastStudent}");
+}
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
