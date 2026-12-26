@@ -363,6 +363,29 @@ foreach (var grade in q11)
 {
     Console.WriteLine($"{grade.Grade} | {grade.Students} | {grade.Percent:F1}%");
 }
+
+// Q12
+Console.WriteLine("=== Q12 ===");
+
+var q12 = db.ProgramList
+    .Where(program => program.IsActive && !program.IsDeleted)
+    .Select(program => new
+    {
+        ProgramCode = program.Code,
+        StudyPath = program.ProgramCourses
+            .Where(programCourse => programCourse.IsRequired)
+            .OrderBy(programCourse => programCourse.RecommendedTerm)
+            .ThenBy(programCourse => programCourse.Course.Code)
+            .Take(5)
+            .Select(programCourse => programCourse.Course.Code)
+            .Aggregate(seed: "", (path, code) => path.Length == 0 ? code : $"{path} -> {code}")
+    })
+    .OrderBy(program => program.ProgramCode);
+
+foreach (var program in q12)
+{
+    Console.WriteLine($"{program.ProgramCode} | {program.StudyPath}");
+}
     
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
