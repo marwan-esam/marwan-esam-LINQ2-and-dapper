@@ -259,6 +259,41 @@ if (q08 != null)
         Console.WriteLine($"{person.Section} | {person.Role} | {person.Email}");
     }
 
+// Q09
+Console.WriteLine("=== Q09 ===");
+
+var q09ScoresByStudentCourse = db.EnrollmentList
+    .Where(enrollment => enrollment.EnrollmentStatus.Code == "COMPLETED" && enrollment.FinalScore.HasValue)
+    .ToLookup(
+        enrollment => (enrollment.Student.StudentNumber, enrollment.Section.Course.Code),
+        enrollment => enrollment.FinalScore!.Value
+    );
+
+var q09 = db.EnrollmentList
+    .Where(enrollment => enrollment.EnrollmentStatus.Code == "ENROLLED"
+                         && enrollment.Section.Course.Department.Code == "CS"
+                         && enrollment.Section.Term.TermCode == "2026-SPRING"
+    )
+    .SelectMany(enrollment => enrollment.Section.Course.Prerequisites,
+        (enrollment, prerequisite) => (enrollment, prerequisite)
+    )
+    .Where(pair =>
+        !q09ScoresByStudentCourse[(pair.enrollment.Student.StudentNumber, pair.prerequisite.PrerequisiteCourse.Code)]
+            .Any(finalScore => finalScore >= pair.prerequisite.MinimumGradePercent))
+    .Select(pair => new
+    {
+        StudentNumber = pair.enrollment.Student.StudentNumber,
+        EnrolledCourse = pair.enrollment.Section.Course.Code,
+        MissingCourse = pair.prerequisite.PrerequisiteCourse.Code,
+        MinimumGrade = pair.prerequisite.MinimumGradePercent
+    })
+    .OrderBy(student => student.EnrolledCourse)
+    .ThenBy(student => student.StudentNumber);
+
+foreach (var student in q09)
+{
+    Console.WriteLine($"{student.StudentNumber} | {student.EnrolledCourse} | {student.MissingCourse} | {student.MinimumGrade}");
+}
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
