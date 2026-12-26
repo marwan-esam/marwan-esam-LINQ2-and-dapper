@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Runtime.Intrinsics.X86;
+using System.Threading.Tasks.Dataflow;
 using LmsLinq;
 using LmsLinq.Data;
 using LmsLinq.Models;
@@ -294,6 +295,48 @@ foreach (var student in q09)
 {
     Console.WriteLine($"{student.StudentNumber} | {student.EnrolledCourse} | {student.MissingCourse} | {student.MinimumGrade}");
 }
+
+// Q10
+Console.WriteLine("=== Q10 ===");
+
+var q10CurrentTerm = db.AcademicTermList
+    .Where(term => term.Status == 1)
+    .OrderByDescending(term => term.StartDate)
+    .FirstOrDefault();
+
+var q10CurrentTermSections = db.SectionList
+    .Where(section => section.TermId == q10CurrentTerm?.Id)
+    .ToDictionary(section => section.Id);
+
+var q10 = db.EnrollmentList
+    .Where(enrollment => q10CurrentTermSections.ContainsKey(enrollment.SectionId)
+                         && enrollment.EnrollmentStatus.CountsTowardCapacity
+    )
+    .CountBy(enrollment => enrollment.SectionId)
+    .Select(group => new
+    {
+        Section = q10CurrentTermSections[group.Key].SectionCode,
+        CourseCode = q10CurrentTermSections[group.Key].Course.Code,
+        Capacity = q10CurrentTermSections[group.Key].Capacity,
+        Enrolled = group.Value
+    })
+    .Where(section => section.Enrolled > section.Capacity)
+    .Select(section => new
+    {
+        section.Section,
+        section.CourseCode,
+        section.Capacity,
+        section.Enrolled,
+        OverBy = section.Enrolled - section.Capacity
+    })
+    .OrderByDescending(section => section.OverBy)
+    .ThenBy(section => section.Section);
+
+foreach (var section in q10)
+{
+    Console.WriteLine($"{section.Section} | {section.CourseCode} | {section.Capacity} | {section.Enrolled} | {section.OverBy}");
+}
+    
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
