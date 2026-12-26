@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.Intrinsics.X86;
 using System.Threading.Tasks.Dataflow;
 using LmsLinq;
@@ -441,6 +442,37 @@ var q14 = db.SectionList
 foreach (var hall in q14)
 {
     Console.WriteLine($"{hall.Hall} | {hall.SeatsUsed} | {hall.FirstStudent} | {hall.LastStudent}");
+}
+
+// Q15
+Console.WriteLine("=== Q15 ===");
+
+var pageSize = 10;
+var pageNumber = 3;
+
+var q15OrderedStudents = db.StudentList
+    .Where(student => student.CurrentGpa.HasValue)
+    .OrderByDescending(student => student.CurrentGpa)
+    .ThenBy(student => student.StudentNumber)
+    .Index()
+    .Select((entry) => new
+    {
+        Rank = entry.Index + 1,
+        StudentNumber = entry.Item.StudentNumber,
+        StudentName = $"{entry.Item.User.FirstName} {entry.Item.User.LastName}",
+        Gpa = entry.Item.CurrentGpa
+    }).ToList();
+
+
+var q15Page3StudentsPlus100th = q15OrderedStudents
+    .Skip((pageNumber - 1) * pageSize)
+    .Take(pageSize)
+    .Append(q15OrderedStudents.ElementAtOrDefault(99));
+
+foreach (var student in q15Page3StudentsPlus100th)
+{
+    if (student is null) continue;
+    Console.WriteLine($"{student.Rank} | {student.StudentNumber} | {student.StudentName} | {student.Gpa:F2}");
 }
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
