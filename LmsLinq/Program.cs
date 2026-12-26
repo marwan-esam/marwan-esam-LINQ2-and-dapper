@@ -230,6 +230,35 @@ foreach (var course in q07RequiredCourses)
 }
 
 
+// Q08
+Console.WriteLine("=== Q08 ===");
+
+var q08BusiestSection = db.SectionList
+    .Where(section => section.Term.TermCode == "2026-SPRING")
+    .MaxBy(section => section.Enrollments.Count);
+
+var q08 = q08BusiestSection?.Instructors
+    .Select(instructor => (Section: instructor.Section.SectionCode, Role: "Instructor",
+        Email: instructor.Instructor.User.Email))
+    .UnionBy(
+        q08BusiestSection?.Enrollments
+            .Where(enrollment => enrollment.EnrollmentStatus.Code == "ENROLLED")
+            .Select(enrollment => (Section: enrollment.Section.SectionCode, Role: "Student",
+                Email: enrollment.Student.User.Email))
+        ?? []
+        ,
+        recipient => recipient.Email,
+        StringComparer.OrdinalIgnoreCase
+    )
+    .OrderBy(row => row.Role)
+    .ThenBy(row => row.Email, StringComparer.OrdinalIgnoreCase);
+
+if (q08 != null)
+    foreach (var person in q08)
+    {
+        Console.WriteLine($"{person.Section} | {person.Role} | {person.Email}");
+    }
+
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
