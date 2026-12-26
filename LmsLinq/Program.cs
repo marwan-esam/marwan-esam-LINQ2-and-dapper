@@ -336,6 +336,33 @@ foreach (var section in q10)
 {
     Console.WriteLine($"{section.Section} | {section.CourseCode} | {section.Capacity} | {section.Enrolled} | {section.OverBy}");
 }
+
+// Q11
+Console.WriteLine("=== Q11 ===");
+
+var q11CountByGrade = db.EnrollmentList
+    .Where(enrollment => enrollment.Section.Term.TermCode == "2025-SPRING"
+                         && enrollment.Section.Course.Department.Code == "CS"
+                         && enrollment.FinalGrade is not null
+    )
+    .CountBy(enrollment => enrollment.FinalGrade)
+    .ToList();
+
+var q11Total = q11CountByGrade.Sum(pair => pair.Value);
+
+var q11 = q11CountByGrade
+    .Select(gradeDistro => new
+    {
+        Grade = gradeDistro.Key,
+        Students = gradeDistro.Value,
+        Percent = 100.0m * gradeDistro.Value / q11Total
+    })
+    .OrderBy(gradeDistro => gradeDistro.Grade);
+
+foreach (var grade in q11)
+{
+    Console.WriteLine($"{grade.Grade} | {grade.Students} | {grade.Percent:F1}%");
+}
     
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
