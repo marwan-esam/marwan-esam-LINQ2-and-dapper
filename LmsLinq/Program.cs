@@ -584,7 +584,45 @@ foreach (var question in q19)
     Console.WriteLine($"{question.QuestionId} | {question.Prompt} | {question.Answers} | {question.Correct:F1}%");
 }
     
-    
+// Q20
+Console.WriteLine("=== Q20 ===");
+
+var q20 = db.ProgramMembershipList
+    .Where(membership => membership.IsActive && !membership.Program.IsDeleted)
+    .Select(membership => new
+        {
+            membership.Student,
+            ProgramCode = membership.Program.Code,
+            Courses = membership.Program.ProgramCourses
+                .Where(course => course.IsRequired
+                                 && course.RecommendedTerm == 1
+                ).ToList()
+        }
+    )
+    .Where(row => row.Courses.Count > 0
+                   && row.Courses
+                       .All(course => row.Student.Enrollments
+                           .Any(enrollment =>  enrollment.Section.CourseId == course.CourseId
+                                              && enrollment.FinalScore.HasValue
+                                              && enrollment.FinalScore >= course.Course.PassingScore
+                                              && enrollment.EnrollmentStatus.Code == "COMPLETED"
+                           )
+                       )
+    )
+    .Select(row => new
+    {
+        ProgramCode = row.ProgramCode,
+        StudentNumber = row.Student.StudentNumber,
+        StudentName = $"{row.Student.User.FirstName} {row.Student.User.LastName}",
+        FirstTermCourses = row.Courses.Count
+    })
+    .OrderBy(student => student.ProgramCode)
+    .ThenBy(student => student.StudentNumber);
+
+foreach (var student in q20)
+{
+    Console.WriteLine($"{student.ProgramCode} | {student.StudentNumber} | {student.StudentName} | {student.FirstTermCourses}");
+}
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
