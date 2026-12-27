@@ -560,6 +560,30 @@ foreach (var student in q18)
 {
     Console.WriteLine($"{student.StudentNumber} | {student.CourseCode} | {student.Status} | {student.EnrolledOn:yyyy-MM-dd}");
 }
+
+// Q19
+Console.WriteLine("=== Q19 ===");
+
+var q19 = db.AttemptAnswerList
+    .Where(answer => answer.SelectedChoice is not null)
+    .GroupBy(answer => new{answer.QuestionId, answer.Question.Prompt})
+    .Select(group => new
+    {
+        QuestionId = group.Key.QuestionId,
+        Prompt = group.Key.Prompt.Length >= 30 ? group.Key.Prompt[..30] : group.Key.Prompt,
+        Answers = group.Count(),
+        Correct = group.Average(answer => answer.SelectedChoice!.IsCorrect ? 1m : 0m) * 100
+    })
+    .Where(question => question.Answers >= 50)
+    .OrderBy(question => question.Correct)
+    .ThenBy(question => question.QuestionId)
+    .Take(10);
+
+foreach (var question in q19)
+{
+    Console.WriteLine($"{question.QuestionId} | {question.Prompt} | {question.Answers} | {question.Correct:F1}%");
+}
+    
     
 
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
