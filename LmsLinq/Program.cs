@@ -475,5 +475,40 @@ foreach (var student in q15Page3StudentsPlus100th)
     Console.WriteLine($"{student.Rank} | {student.StudentNumber} | {student.StudentName} | {student.Gpa:F2}");
 }
 
+// Q16
+Console.WriteLine("=== Q16 ===");
+
+var q16MostGradedCourse = db.EnrollmentList
+    .Where(enrollment => enrollment.FinalScore.HasValue)
+    .CountBy(enrollment => enrollment.Section.Course.Code)
+    .MaxBy(pair => pair.Value);
+
+var q16LastFourTerms = db.EnrollmentList
+    .Where(enrollment => enrollment.Section.Course.Code == q16MostGradedCourse.Key
+        && enrollment.FinalScore.HasValue)
+    .GroupBy(enrollment => new{enrollment.Section.Term.StartDate, enrollment.Section.Term.TermCode})
+    .Select(group => new
+    {
+        StartDate = group.Key.StartDate,
+        Term = group.Key.TermCode,
+        AverageScore = group.Average(enrollment => enrollment.FinalScore)
+    })
+    .OrderBy(row => row.StartDate)
+    .TakeLast(4)
+    .ToList();
+
+var q16 = q16LastFourTerms.Zip(q16LastFourTerms.Skip(1), (prev, curr) => new
+{
+    CourseCode = q16MostGradedCourse.Key,
+    Term = curr.Term,
+    AverageScore = curr.AverageScore,
+    Change = curr.AverageScore - prev.AverageScore
+});
+
+foreach (var course in q16)
+{
+    Console.WriteLine($"{course.CourseCode} | {course.Term} | {course.AverageScore:F2} | {course.Change:+0.00;-0.00;0.00}");
+}
+
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
