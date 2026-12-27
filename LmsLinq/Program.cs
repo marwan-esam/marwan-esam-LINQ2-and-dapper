@@ -510,5 +510,34 @@ foreach (var course in q16)
     Console.WriteLine($"{course.CourseCode} | {course.Term} | {course.AverageScore:F2} | {course.Change:+0.00;-0.00;0.00}");
 }
 
+// Q17
+Console.WriteLine("=== Q17 ===");
+
+var q17WalletStudentIds = db.StudentList
+    .Where(student =>
+        student.Invoices.Any(invoice => invoice.Payments.Any(payment => payment.PaymentMethod.Code == "WALLET")))
+    .Select(student => student.Id)
+    .ToHashSet();
+
+var q17 = db.InvoiceList
+    .Where(invoice =>  invoice.PaidAmount < invoice.TotalAmount
+                      && q17WalletStudentIds.Contains(invoice.Student.Id)
+    )
+    .GroupBy(invoice => invoice.Student.StudentNumber)
+    .Select(group => new
+    {
+        StudentNumber = group.Key,
+        StudentName = $"{group.First().Student.User.FirstName} {group.First().Student.User.LastName}",
+        OpenInvoices = group.Count(),
+        Remaining = group.Sum(invoice => invoice.TotalAmount - invoice.PaidAmount)
+    })
+    .OrderByDescending(student => student.Remaining)
+    .ThenBy(student => student.StudentNumber);
+
+foreach (var student in q17)
+{
+    Console.WriteLine($"{student.StudentNumber} | {student.StudentName} | {student.OpenInvoices} | {student.Remaining:N0}");
+}
+
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
