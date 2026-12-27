@@ -539,5 +539,28 @@ foreach (var student in q17)
     Console.WriteLine($"{student.StudentNumber} | {student.StudentName} | {student.OpenInvoices} | {student.Remaining:N0}");
 }
 
+// Q18
+Console.WriteLine("=== Q18 ===");
+
+var q18 = db.EnrollmentList
+    .OrderByDescending(enrollment => enrollment.EnrolledAtUtc)
+    .ThenByDescending(enrollment => enrollment.Id)
+    .DistinctBy(enrollment => enrollment.StudentId)
+    .Where(enrollment => enrollment.EnrollmentStatus.Code is "DROPPED" or "WITHDRAWN")
+    .Select(enrollment => new
+    {
+        StudentNumber = enrollment.Student.StudentNumber,
+        CourseCode = enrollment.Section.Course.Code,
+        Status = enrollment.EnrollmentStatus.Name,
+        EnrolledOn = enrollment.EnrolledAtUtc
+    })
+    .OrderBy(student => student.StudentNumber);
+
+foreach (var student in q18)
+{
+    Console.WriteLine($"{student.StudentNumber} | {student.CourseCode} | {student.Status} | {student.EnrolledOn:yyyy-MM-dd}");
+}
+    
+
 record ReadyCourse(string CourseCode, string CourseTitle, decimal CreditHours, int PublishedModules);
 record CsInstructor(string FullName, string AcademicTitle, int Sections, int DifferentCourses);
