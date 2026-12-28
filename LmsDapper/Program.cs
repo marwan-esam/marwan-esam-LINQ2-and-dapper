@@ -72,4 +72,29 @@ foreach (var course in page2CoursesWithoutConditions)
     Console.WriteLine($"2 | {course.Code} | {course.Title} | {course.CreditHours} | {course.DepartmentName}");
 }
 
+// D02
+Console.WriteLine("=== D02 ===");
+
+async Task<LoginUser?> FindUserByEmailAsync(string email)
+{
+    await using var connection = new SqlConnection(connectionString);
+    var sql = """
+              SELECT u.Id, u.FirstName, u.Status
+              FROM [identity].Users u
+              WHERE u.Email = @Email
+              """;
+    var user = await connection.QuerySingleOrDefaultAsync<LoginUser>(sql, new {Email = email});
+    // SingleOrDefault ensures there is only one user with that email in case of a missing unique constraint or a bug
+    // FirstOrDefault only finds the first occurrence without checking for duplicates.
+    return user;
+}
+
+var existentUser = await FindUserByEmailAsync("farah.adams.003@faculty.northbridge.edu");
+var nonExistentUser = await FindUserByEmailAsync("ghost@simulation.academy");
+
+Console.WriteLine(existentUser is not null? $"welcome {existentUser.FirstName}" : "wrong e-mail or password");
+Console.WriteLine(nonExistentUser is not null? $"welcome {nonExistentUser.FirstName}" : "wrong e-mail or password");
+
+
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
+record LoginUser(long Id, string FirstName, byte Status);
