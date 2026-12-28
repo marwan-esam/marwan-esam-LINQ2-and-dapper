@@ -95,6 +95,100 @@ var nonExistentUser = await FindUserByEmailAsync("ghost@simulation.academy");
 Console.WriteLine(existentUser is not null? $"welcome {existentUser.FirstName}" : "wrong e-mail or password");
 Console.WriteLine(nonExistentUser is not null? $"welcome {nonExistentUser.FirstName}" : "wrong e-mail or password");
 
+// D03
+Console.WriteLine("=== D03 ===");
+
+async Task AddCourseAsync(string code, string departmentCode, string initialTitle, decimal initialCreditHours, string newTitle, decimal newCreditHours)
+{
+    await using var connection = new SqlConnection(connectionString);
+    var searchCourseSql = """
+                          SELECT c.Id
+                          FROM academic.Courses c
+                          WHERE c.Code = @Code;
+                          """;
+    var courseId = await connection.QueryFirstOrDefaultAsync<int?>(searchCourseSql, new { Code = code });
+    if (courseId is not null)
+    {
+        Console.WriteLine($"{code} already exists (Id {courseId})");
+    } 
+    else
+    {
+        var searchDepartmentIdSql = """
+                                    SELECT d.Id
+                                    FROM academic.Departments d
+                                    WHERE d.Code = @Code;
+                                    """;
+        var departmentId = await connection.QuerySingleOrDefaultAsync<int?>(searchDepartmentIdSql, new { Code = departmentCode });
+        if (!departmentId.HasValue)
+        {
+            Console.WriteLine("ERROR: Incorrect department code");
+            return;
+        }
+
+        var createNewCourseSql = """
+                                 INSERT INTO academic.Courses (Code, Title, CreditHours, DepartmentId)
+                                 OUTPUT INSERTED.Id
+                                    VALUES (@Code, @Title, @CreditHours, @DepartmentId);
+                                 """;
+        
+        var newCourseId = await connection.ExecuteScalarAsync<int?>(createNewCourseSql, new
+        {
+            Code = code,
+            Title = initialTitle,
+            CreditHours = initialCreditHours,
+            DepartmentId = departmentId!.Value
+        });
+
+        if (newCourseId.HasValue)
+        {
+            Console.WriteLine($"created {code}, Id {newCourseId}");
+        }
+        else
+        {
+            Console.WriteLine("ERROR: Failed Course Insertion");
+            return;
+        }
+    }
+    
+    var updateCourseSql = """
+                          UPDATE academic.Courses
+                            SET Title = @Title,
+                                CreditHours = @CreditHours
+                            WHERE Code = @Code
+                                AND (Title <> @Title OR CreditHours <> @CreditHours); 
+                          """;
+    var updatedRows = await connection.ExecuteAsync(updateCourseSql, new
+    {
+        Title = newTitle,
+        CreditHours = newCreditHours,
+        Code = code
+    });
+    Console.WriteLine($"{updatedRows} rows updated" + (updatedRows == 0 ? ": already up to date" : ""));
+
+    var verifyCourseSql = """
+                          SELECT c.Code, c.Title, c.CreditHours, c.DepartmentId
+                          FROM academic.Courses c
+                          WHERE c.Code = @Code;
+                          """;
+    var updatedCourse =
+        await connection.QuerySingleAsync<CourseSummary?>(verifyCourseSql, new { Code = code });
+    if (updatedCourse is null)
+    {
+        Console.WriteLine("Error: Failed course retrieval");
+        return;
+    }
+
+    Console.WriteLine($"{updatedCourse.Code} | {updatedCourse.Title} | {updatedCourse.CreditHours:N0} h");
+}
+
+Console.WriteLine("== First Run ==");
+await AddCourseAsync("CS999", "CS", "Cloud Security", 3, "Cloud Security Engineering", 4);
+
+
+Console.WriteLine("== Second Run ==");
+await AddCourseAsync("CS999", "CS", "Cloud Security", 3, "Cloud Security Engineering", 4);
+
 
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
 record LoginUser(long Id, string FirstName, byte Status);
+record CourseSummary(string Code, string Title, decimal CreditHours, int DepartmentId);
