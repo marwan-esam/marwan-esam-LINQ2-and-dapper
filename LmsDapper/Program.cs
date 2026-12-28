@@ -1,4 +1,5 @@
 ﻿using Dapper;
+using DocumentFormat.OpenXml.Office2010.ExcelAc;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 
@@ -189,6 +190,67 @@ Console.WriteLine("== Second Run ==");
 await AddCourseAsync("CS999", "CS", "Cloud Security", 3, "Cloud Security Engineering", 4);
 
 
+// D04
+Console.WriteLine("=== D04 ===");
+
+async Task<Dashboard> GetDashboardAsync()
+{
+    await using var connection = new SqlConnection(connectionString);
+
+    var sql = """
+              SELECT 
+              (
+                SELECT 
+                    COUNT(*) 
+                FROM [identity].StudentProfiles sp
+                INNER JOIN [identity].Users u
+                    ON sp.UserId = u.Id
+                WHERE u.Status = @ActiveUserStatus AND u.IsDeleted = @IsDeleted
+              ) AS ActiveStudents,
+              (
+                  SELECT 
+                      COUNT(*)
+                  FROM delivery.Sections s
+                  WHERE s.Status = @OpenSectionStatus AND s.TermId = (
+                      SELECT TOP 1
+                        t.Id
+                      FROM delivery.AcademicTerms t
+                      WHERE t.Status = @TermStatus
+                      ORDER BY t.StartDate DESC
+                  ) 
+              ) AS OpenSections,
+              (
+                  SELECT COUNT(*)
+                  FROM finance.Invoices
+                  WHERE TotalAmount > PaidAmount AND Status IN @UnpaidStatuses
+              ) AS UnpaidInvoices;
+              """;
+    var dashboard = await connection.QuerySingleAsync<Dashboard>(sql, new
+    {
+        ActiveUserStatus = 1,
+        OpenSectionStatus = 1,
+        IsDeleted = false,
+        TermStatus = 1,
+        UnpaidStatuses = new List<byte>()
+            { (byte)InvoiceStatus.Issued, (byte)InvoiceStatus.PartiallyPaid, (byte)InvoiceStatus.Overdue }
+    });
+    return dashboard;
+}
+
+var dashboard = await GetDashboardAsync();
+Console.WriteLine($"{dashboard.ActiveStudents} | {dashboard.OpenSections} | {dashboard.UnpaidInvoices}");
+
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
 record LoginUser(long Id, string FirstName, byte Status);
 record CourseSummary(string Code, string Title, decimal CreditHours, int DepartmentId);
+record Dashboard(int ActiveStudents, int OpenSections, int UnpaidInvoices);
+
+enum InvoiceStatus : byte
+{
+    Draft = 1,
+    Issued = 2,
+    PartiallyPaid = 3,
+    Paid = 4,
+    Void = 5,
+    Overdue = 6
+}
