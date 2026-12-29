@@ -2,6 +2,7 @@
 using System.Runtime.InteropServices.ComTypes;
 using Dapper;
 using DocumentFormat.OpenXml.Office2010.ExcelAc;
+using DocumentFormat.OpenXml.Office2016.Drawing.Command;
 using DocumentFormat.OpenXml.Packaging;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
@@ -419,6 +420,147 @@ foreach (var invoice in invoices)
     var studentFullName = $"{invoice.Student?.User?.FirstName} {invoice.Student?.User?.LastName}";
     var remaining = invoice.TotalAmount - invoice.PaidAmount;
     Console.WriteLine($"{invoice.InvoiceNumber} | {invoice.Student?.StudentNumber} | {studentFullName} | {invoice.Student?.User?.Email} | {remaining:N2}");
+}
+
+// D08
+Console.WriteLine("=== D08 ===");
+
+async Task<Invoice?> GetOldestUnpaidInvoiceAsync()
+{
+    await using var connection = new SqlConnection(connectionString);
+    var sql = """
+              SELECT TOP 1
+                Id,
+                TotalAmount,
+                PaidAmount
+              FROM finance.Invoices
+              WHERE TotalAmount > PaidAmount AND Status IN @UnpaidInvoices
+              ORDER BY IssuedAtUtc ASC
+              """;
+    var invoice = await connection.QueryFirstOrDefaultAsync<Invoice?>(sql, new
+    {
+        UnpaidInvoices = new List<byte>()
+        {
+            (byte) InvoiceStatus.Issued,
+            (byte) InvoiceStatus.PartiallyPaid,
+            (byte) InvoiceStatus.Overdue
+        }
+    });
+
+    return invoice;
+}
+
+async Task PayUnpaidInvoiceAsync(decimal amount, long? invoiceId)
+{
+    if (amount <= 0)
+    {
+        Console.WriteLine("rejected: amount must be more than 0");
+        return;
+    }
+    if(!invoiceId.HasValue)
+    {
+        Console.WriteLine("rejected: no unpaid invoices were found");
+        return;
+    }
+
+    await using var connection = new SqlConnection(connectionString);
+    await connection.OpenAsync();
+    await using var transaction = await connection.BeginTransactionAsync();
+    var paymentInsertionSql = """
+                              INSERT INTO finance.Payments (InvoiceId, PaymentMethodId, Amount, CreatedByUserId)
+                              OUTPUT INSERTED.Id  
+                                VALUES (@InvoiceId, @PaymentMethod, @Amount, @UserId)
+                              """;
+    var newPaymentId = await connection.ExecuteScalarAsync<long?>(
+        paymentInsertionSql,
+        new
+        {
+            InvoiceId = invoiceId,
+            PaymentMethod = 1,
+            Amount = amount,
+            UserId = 327534
+        },
+        transaction: transaction
+    );
+
+    var addAmountSql = """
+                       UPDATE finance.Invoices
+                       SET PaidAmount = PaidAmount + @Amount
+                       WHERE Id = @Id AND (TotalAmount - PaidAmount >= @Amount)
+                       """;
+    var updatedRows = await connection.ExecuteAsync(
+        addAmountSql,
+        new
+        {
+            Amount = amount,
+            Id = invoiceId
+        },
+        transaction: transaction
+    );
+
+    if (updatedRows == 0)
+    {
+        await transaction.RollbackAsync();
+
+        var invoicePaymentsCountSql = """
+                                      SELECT COUNT(*)
+                                      FROM finance.Payments
+                                      WHERE invoiceId = @Id
+                                      """;
+        var payments = await connection.ExecuteScalarAsync<int?>(
+            invoicePaymentsCountSql,
+            new { Id = invoiceId }
+        );
+
+        Console.WriteLine($"rolled back: payment is more than the remaining amount (payments still {payments ?? 0})");
+        return;
+    }
+
+    var checkRemainingAmountSql = """
+                                  SELECT 
+                                      InvoiceNumber,
+                                      TotalAmount,
+                                      PaidAmount
+                                  FROM finance.Invoices
+                                  WHERE Id = @Id
+                                  """;
+    var invoice = await connection.QueryFirstOrDefaultAsync<Invoice>(
+        checkRemainingAmountSql, 
+        new { Id = invoiceId },
+            transaction: transaction
+        );
+    var remaining = invoice.TotalAmount - invoice.PaidAmount;
+
+    if(remaining == 0)
+    {
+        var updateInvoiceStatusSql = """
+                                     UPDATE finance.Invoices 
+                                     SET Status = @PaidStatus
+                                     WHERE Id = @Id
+                                     """;
+        await connection.ExecuteAsync(updateInvoiceStatusSql, new
+        {
+            PaidStatus = (byte)InvoiceStatus.Paid,
+            Id = invoiceId
+        }, transaction: transaction);
+
+    }
+    await transaction.CommitAsync();
+    Console.WriteLine(remaining > 0
+        ? $"payment {newPaymentId} recorded, remaining {remaining} EGP"
+        : $"payment {newPaymentId} recorded, invoice {invoice.InvoiceNumber} is fully paid"
+    );
+}
+
+var oldestUnpaidInvoice = await GetOldestUnpaidInvoiceAsync();
+
+if (oldestUnpaidInvoice is not null)
+{
+    var remainingAfter500 = oldestUnpaidInvoice.TotalAmount - oldestUnpaidInvoice.PaidAmount - 500m;
+    await PayUnpaidInvoiceAsync(500m, oldestUnpaidInvoice.Id);
+    await PayUnpaidInvoiceAsync(remainingAfter500 + 100m, oldestUnpaidInvoice.Id);
+    await PayUnpaidInvoiceAsync(0m, oldestUnpaidInvoice.Id);
+    await PayUnpaidInvoiceAsync(remainingAfter500, oldestUnpaidInvoice.Id);
 }
 
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
