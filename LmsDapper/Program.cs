@@ -1,5 +1,8 @@
-﻿using Dapper;
+﻿using System.Diagnostics;
+using System.Runtime.InteropServices.ComTypes;
+using Dapper;
 using DocumentFormat.OpenXml.Office2010.ExcelAc;
+using DocumentFormat.OpenXml.Packaging;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
 
@@ -240,10 +243,87 @@ async Task<Dashboard> GetDashboardAsync()
 var dashboard = await GetDashboardAsync();
 Console.WriteLine($"{dashboard.ActiveStudents} | {dashboard.OpenSections} | {dashboard.UnpaidInvoices}");
 
+// D05
+Console.WriteLine("=== D05 ===");
+
+async Task<int?> GetCurrentTermIdAsync()
+{
+    await using var connection = new SqlConnection(connectionString);
+    var currentTermStatus = 1;
+    var sql = """
+              SELECT TOP 1 Id
+              FROM delivery.AcademicTerms
+              WHERE Status = @CurrentTermStatus
+              ORDER BY StartDate DESC
+              """;
+    var currentTermId = await connection.QueryFirstOrDefaultAsync<int?>(sql, new { CurrentTermStatus = currentTermStatus });
+    return currentTermId;
+}
+
+async Task<long?> GetSectionListAsync(int? currentTermId)
+{
+    if (!currentTermId.HasValue) return null;
+    var stopwatch = Stopwatch.StartNew();
+    await using var connection = new SqlConnection(connectionString);
+    var sections = await connection.QueryAsync<Section>(
+        "SELECT * FROM delivery.Sections WHERE TermId = @TermId",
+        new { TermId = currentTermId });
+    foreach (var section in sections)
+    {
+        var course = await connection.QueryFirstAsync<Course>(
+            "SELECT * FROM academic.Courses WHERE Id = @Id",
+            new { Id = section.CourseId });
+        var students = await connection.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM delivery.Enrollments WHERE SectionId = @Id",
+            new { Id = section.Id });
+        Console.WriteLine($"{section.SectionCode} | {course.Code} | {course.Title} | {students}");
+    }
+    // 2N + 1 query -> 1 for getting sections + 2 db trips per section which will grow linearly as the number of sections grows + we're getting everything (select *)
+    stopwatch.Stop();
+    return stopwatch.ElapsedMilliseconds;
+}
+
+async Task<long?> GetSectionListNewAsync(int? currentTermId)
+{
+    if (!currentTermId.HasValue) return null;
+    var stopwatch = Stopwatch.StartNew();
+    await using var connection = new SqlConnection(connectionString);
+    var sql = """
+              SELECT 
+                  s.SectionCode,
+                  c.Code AS CourseCode,
+                  c.Title AS CourseTitle,
+                  COUNT(e.Id) AS Students
+              FROM delivery.Sections s 
+              INNER JOIN academic.Courses c
+                ON s.CourseId = c.Id
+              LEFT JOIN delivery.Enrollments e
+                ON e.SectionId = s.Id
+              WHERE s.TermId = @TermId
+              GROUP BY s.Id, s.SectionCode, c.Code, c.Title
+              """;
+    var sectionRows = await connection.QueryAsync<SectionRow>(sql, new {TermId = currentTermId});
+
+    foreach (var row in sectionRows)
+    {
+        Console.WriteLine($"{row.SectionCode} | {row.CourseCode} | {row.CourseTitle} | {row.Students}");
+    }
+
+    stopwatch.Stop();
+    return stopwatch.ElapsedMilliseconds;
+}
+
+var currentTermId = await GetCurrentTermIdAsync();
+var elapsedOld = await GetSectionListAsync(currentTermId);
+var elapsedNew = await GetSectionListNewAsync(currentTermId);
+Console.WriteLine($"old elapsed milliseconds took {elapsedOld}");
+Console.WriteLine($"new elapsed milliseconds took {elapsedNew}");
+
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
 record LoginUser(long Id, string FirstName, byte Status);
 record CourseSummary(string Code, string Title, decimal CreditHours, int DepartmentId);
 record Dashboard(int ActiveStudents, int OpenSections, int UnpaidInvoices);
+record SectionRow(string SectionCode, string CourseCode, string CourseTitle, int Students);
 
 enum InvoiceStatus : byte
 {
@@ -253,4 +333,32 @@ enum InvoiceStatus : byte
     Paid = 4,
     Void = 5,
     Overdue = 6
+}
+
+public class Section
+{
+    public long Id { get; set; }
+    public int CourseId { get; set; }
+    public Course? Course { get; set; }
+    public int TermId { get; set; }
+    public string SectionCode { get; set; } = "";
+    public short Capacity { get; set; }
+    public string? Location { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public byte DeliveryMode { get; set; }
+    public byte Status { get; set; }
+}
+
+public class Course
+{
+    public int Id { get; set; }
+    public int DepartmentId { get; set; }
+    public string Code { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string? Description { get; set; }
+    public decimal CreditHours { get; set; }
+    public decimal PassingScore { get; set; }
+    public bool IsActive { get; set; }
+    public DateTime CreatedAtUtc { get; set; }
+    public decimal Price { get; set; }
 }
