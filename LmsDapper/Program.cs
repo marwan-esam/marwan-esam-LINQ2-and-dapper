@@ -552,15 +552,65 @@ async Task PayUnpaidInvoiceAsync(decimal amount, long? invoiceId)
     );
 }
 
-var oldestUnpaidInvoice = await GetOldestUnpaidInvoiceAsync();
+// var oldestUnpaidInvoice = await GetOldestUnpaidInvoiceAsync();
+//
+// if (oldestUnpaidInvoice is not null)
+// {
+//     var remainingAfter500 = oldestUnpaidInvoice.TotalAmount - oldestUnpaidInvoice.PaidAmount - 500m;
+//     await PayUnpaidInvoiceAsync(500m, oldestUnpaidInvoice.Id);
+//     await PayUnpaidInvoiceAsync(remainingAfter500 + 100m, oldestUnpaidInvoice.Id);
+//     await PayUnpaidInvoiceAsync(0m, oldestUnpaidInvoice.Id);
+//     await PayUnpaidInvoiceAsync(remainingAfter500, oldestUnpaidInvoice.Id);
+// }
 
-if (oldestUnpaidInvoice is not null)
+// D09
+Console.WriteLine("=== D09 ===");
+
+async Task<IEnumerable<TermStats>> GetTermStats(string courseCode)
 {
-    var remainingAfter500 = oldestUnpaidInvoice.TotalAmount - oldestUnpaidInvoice.PaidAmount - 500m;
-    await PayUnpaidInvoiceAsync(500m, oldestUnpaidInvoice.Id);
-    await PayUnpaidInvoiceAsync(remainingAfter500 + 100m, oldestUnpaidInvoice.Id);
-    await PayUnpaidInvoiceAsync(0m, oldestUnpaidInvoice.Id);
-    await PayUnpaidInvoiceAsync(remainingAfter500, oldestUnpaidInvoice.Id);
+    await using var connection = new SqlConnection(connectionString);
+    var sql = """
+              SELECT
+                  t.TermCode,
+                  SUM(CASE WHEN es.Code = @EnrolledCode THEN 1 ELSE 0 END) AS Enrolled,
+                  SUM(CASE WHEN es.Code = @CompletedCode THEN 1 ELSE 0 END) AS Completed,
+                  SUM(CASE WHEN es.Code = @FailedCode THEN 1 ELSE 0 END) AS Failed,
+                  AVG(e.FinalScore) AS AverageScore
+              FROM delivery.Enrollments e
+              INNER JOIN ref.EnrollmentStatuses es
+                ON e.EnrollmentStatusId = es.Id
+              INNER JOIN delivery.Sections s
+                ON e.SectionId = s.Id
+              INNER JOIN academic.Courses c
+                ON s.CourseId = c.Id
+              INNER JOIN delivery.AcademicTerms t
+                ON s.TermId = t.Id
+              WHERE c.Code = @CourseCode
+              GROUP BY t.TermCode, t.StartDate
+              HAVING COUNT(e.Id) >= @MinEnrollments
+              ORDER BY t.StartDate ASC
+              """;
+
+    var termsStats = await connection.QueryAsync<TermStats>(
+        sql,
+        new
+        {
+            EnrolledCode = "ENROLLED",
+            CompletedCode = "COMPLETED",
+            FailedCode = "FAILED",
+            CourseCode = courseCode,
+            MinEnrollments = 20
+        }
+    );
+
+    return termsStats;
+}
+
+var termsStats = await GetTermStats("CS101");
+
+foreach (var stat in termsStats)
+{
+    Console.WriteLine($"{stat.TermCode} | {stat.Enrolled} | {stat.Completed} | {stat.Failed} | {stat.AverageScore?.ToString("F2") ?? "N/A"}");
 }
 
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
@@ -568,6 +618,7 @@ record LoginUser(long Id, string FirstName, byte Status);
 record CourseSummary(string Code, string Title, decimal CreditHours, int DepartmentId);
 record Dashboard(int ActiveStudents, int OpenSections, int UnpaidInvoices);
 record SectionRow(string SectionCode, string CourseCode, string CourseTitle, int Students);
+record TermStats(string TermCode, int Enrolled, int Completed, int Failed, decimal? AverageScore);
 
 enum InvoiceStatus : byte
 {
