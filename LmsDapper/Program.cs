@@ -366,6 +366,61 @@ foreach (var section in sections)
     Console.WriteLine($"{section.SectionCode} | {section.Course?.Title}");
 }
 
+// D07
+Console.WriteLine("=== D07 ===");
+
+async Task<IEnumerable<Invoice>> GetTenBiggestUnpaidInvoices(int? currentTermId)
+{
+    if (!currentTermId.HasValue) return [];
+
+    await using var connection = new SqlConnection(connectionString);
+    var sql = """
+              SELECT TOP 10
+                i.InvoiceNumber,
+                i.TotalAmount,
+                i.PaidAmount,
+                sp.StudentNumber,
+                u.FirstName,
+                u.LastName,
+                u.Email
+              FROM finance.Invoices i
+              INNER JOIN [identity].StudentProfiles sp
+                ON i.StudentId = sp.Id
+              INNER JOIN [identity].Users u
+                ON sp.UserId = u.Id
+              WHERE i.TermId = @TermId AND i.TotalAmount > i.PaidAmount AND i.Status IN @UnpaidStatuses
+              ORDER BY (i.TotalAmount - i.PaidAmount) DESC
+              """;
+
+    var invoices = await connection.QueryAsync<Invoice, StudentProfile, User, Invoice>(
+        sql,
+        (invoice, studentProfile, user) =>
+        {
+            invoice.Student = studentProfile;
+            studentProfile.User = user;
+            return invoice;
+        },
+        new
+        {
+            TermId = currentTermId, // note that current term currently has no students and thus no invoices. you can replace it with a term id of 1 if you want to see results
+            UnpaidStatuses = new List<byte>() {(byte) InvoiceStatus.Issued, (byte) InvoiceStatus.PartiallyPaid, (byte) InvoiceStatus.Overdue}
+        },
+        splitOn: "StudentNumber,FirstName" 
+        // if split on is omitted, it will default to splitting on 'Id' but won't find any, and so will throw an argument exception
+    );
+
+    return invoices;
+}
+
+var invoices = await GetTenBiggestUnpaidInvoices(currentTermId);
+
+foreach (var invoice in invoices)
+{
+    var studentFullName = $"{invoice.Student?.User?.FirstName} {invoice.Student?.User?.LastName}";
+    var remaining = invoice.TotalAmount - invoice.PaidAmount;
+    Console.WriteLine($"{invoice.InvoiceNumber} | {invoice.Student?.StudentNumber} | {studentFullName} | {invoice.Student?.User?.Email} | {remaining:N2}");
+}
+
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
 record LoginUser(long Id, string FirstName, byte Status);
 record CourseSummary(string Code, string Title, decimal CreditHours, int DepartmentId);
@@ -408,4 +463,26 @@ public class Course
     public bool IsActive { get; set; }
     public DateTime CreatedAtUtc { get; set; }
     public decimal Price { get; set; }
+}
+
+public class Invoice
+{
+    public long Id { get; set; }
+    public string InvoiceNumber { get; set; } = "";
+    public decimal TotalAmount { get; set; }
+    public decimal PaidAmount { get; set; }
+    public StudentProfile? Student { get; set; }
+}
+
+public class StudentProfile
+{
+    public string StudentNumber { get; set; } = "";
+    public User? User { get; set; }
+}
+
+public class User
+{
+    public string FirstName { get; set; } = "";
+    public string LastName { get; set; } = "";
+    public string Email { get; set; } = "";
 }
