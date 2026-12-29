@@ -1,5 +1,8 @@
-﻿using System.Diagnostics;
+﻿using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices.ComTypes;
+using ClosedXML.Excel;
 using Dapper;
 using DocumentFormat.OpenXml.Office2010.ExcelAc;
 using DocumentFormat.OpenXml.Office2016.Drawing.Command;
@@ -315,9 +318,9 @@ async Task<long?> GetSectionListNewAsync(int? currentTermId)
 }
 
 var currentTermId = await GetCurrentTermIdAsync();
-// var elapsedOld = await GetSectionListAsync(currentTermId);
+var elapsedOld = await GetSectionListAsync(currentTermId);
 var elapsedNew = await GetSectionListNewAsync(currentTermId);
-// Console.WriteLine($"old elapsed milliseconds took {elapsedOld}");
+Console.WriteLine($"old elapsed milliseconds took {elapsedOld}");
 Console.WriteLine($"new elapsed milliseconds took {elapsedNew}");
 
 // D06
@@ -552,16 +555,16 @@ async Task PayUnpaidInvoiceAsync(decimal amount, long? invoiceId)
     );
 }
 
-// var oldestUnpaidInvoice = await GetOldestUnpaidInvoiceAsync();
-//
-// if (oldestUnpaidInvoice is not null)
-// {
-//     var remainingAfter500 = oldestUnpaidInvoice.TotalAmount - oldestUnpaidInvoice.PaidAmount - 500m;
-//     await PayUnpaidInvoiceAsync(500m, oldestUnpaidInvoice.Id);
-//     await PayUnpaidInvoiceAsync(remainingAfter500 + 100m, oldestUnpaidInvoice.Id);
-//     await PayUnpaidInvoiceAsync(0m, oldestUnpaidInvoice.Id);
-//     await PayUnpaidInvoiceAsync(remainingAfter500, oldestUnpaidInvoice.Id);
-// }
+var oldestUnpaidInvoice = await GetOldestUnpaidInvoiceAsync();
+
+if (oldestUnpaidInvoice is not null)
+{
+    var remainingAfter500 = oldestUnpaidInvoice.TotalAmount - oldestUnpaidInvoice.PaidAmount - 500m;
+    await PayUnpaidInvoiceAsync(500m, oldestUnpaidInvoice.Id);
+    await PayUnpaidInvoiceAsync(remainingAfter500 + 100m, oldestUnpaidInvoice.Id);
+    await PayUnpaidInvoiceAsync(0m, oldestUnpaidInvoice.Id);
+    await PayUnpaidInvoiceAsync(remainingAfter500, oldestUnpaidInvoice.Id);
+}
 
 // D09
 Console.WriteLine("=== D09 ===");
@@ -641,6 +644,102 @@ var secondCallRetiredCourses = await RetireCoursesAsync(["CS999", "OLD101", "OLD
 Console.WriteLine($"{firstCallRetiredCourses} courses retired");
 Console.WriteLine($"{secondCallRetiredCourses} courses retired");
 
+// B01
+Console.WriteLine("=== B01 ===");
+
+RepoDb.SqlServerGlobalConfiguration.UseSqlServer(RepoDb.GlobalConfiguration.Setup());
+async Task BulkInsertStudents()
+{
+    await using var connection = new SqlConnection(connectionString);
+    var existingStudents = await connection.QueryAsync<(string StudentNumber, decimal? CurrentGpa)>(
+        "SELECT StudentNumber, CurrentGpa FROM [identity].StudentProfiles"
+    );
+
+    var existingGpaByNumber = existingStudents.ToDictionary(
+        student => student.StudentNumber,
+        student => student.CurrentGpa
+    );
+
+    var existingStudentNumbers = existingGpaByNumber.Keys.ToHashSet();
+
+    using var workbook = new XLWorkbook(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "LmsLinq", "student-updates.xlsx")));
+    var sheet = workbook.Worksheet("Students");
+    var totalRows = 0;
+    var unknownStudentsCount = 0;
+    var invalidGpaCount = 0;
+    var validByStudent = new Dictionary<string, StudentUpdate>();
+    var duplicatesRemoved = 0;
+    foreach (var row in sheet.RowsUsed().Skip(1))
+    {
+        var rowNumber = row.RowNumber();
+        var studentNumber = row.Cell(1).GetString().Trim();
+        var rawGpa = row.Cell(2).GetString().Trim();
+        var rawPhone = row.Cell(3).GetString().Trim();
+        decimal? gpa = null;
+        string? phone = string.IsNullOrWhiteSpace(rawPhone) ? null : rawPhone;
+        ++totalRows;
+
+        if (!existingStudentNumbers.Contains(studentNumber))
+        {
+            Console.WriteLine($"{rowNumber}: {studentNumber} not found");
+            unknownStudentsCount++;
+            continue;
+        }
+
+        if (string.IsNullOrEmpty(rawGpa))
+        {
+            gpa = existingGpaByNumber[studentNumber];
+        }
+        else
+        {
+            var isValidGpa = decimal.TryParse(rawGpa, NumberStyles.Any, CultureInfo.InvariantCulture, out var result);
+            if (isValidGpa && result is >= 0m and <= 4m)
+            {
+                gpa = result;
+            }
+            else
+            {
+                Console.WriteLine($"{rowNumber}: {rawGpa} has to be between 0 and 4");
+                invalidGpaCount++;
+                continue;
+            }
+        }
+
+        if (validByStudent.ContainsKey(studentNumber))
+        {
+            duplicatesRemoved++;
+        }
+
+        validByStudent[studentNumber] = new StudentUpdate()
+        {
+            StudentNumber = studentNumber,
+            CurrentGpa = gpa,
+            EmergencyContactPhone = phone
+        };
+    }
+    
+    await connection.OpenAsync();
+    await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+
+    var updated = await RepoDb.SqlConnectionExtension.BulkUpdateAsync(
+        connection,
+        tableName: "[identity].StudentProfiles",
+        entities: validByStudent.Values,
+        qualifiers: student => student.StudentNumber,
+        transaction: transaction
+    );
+
+    await transaction.CommitAsync();
+
+    Console.WriteLine($"Rows in file: {totalRows:N0}");
+    Console.WriteLine($"Rejected: {unknownStudentsCount + invalidGpaCount:N0} ({unknownStudentsCount} unknown student number, {invalidGpaCount} invalid GPA)");
+    Console.WriteLine($"Duplicates removed: {duplicatesRemoved:N0}");
+    Console.WriteLine($"Sent to database: {validByStudent.Count:N0}");
+    Console.WriteLine($"Updated in database: {updated:N0}");
+}
+
+await BulkInsertStudents();
+
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
 record LoginUser(long Id, string FirstName, byte Status);
 record CourseSummary(string Code, string Title, decimal CreditHours, int DepartmentId);
@@ -706,4 +805,11 @@ public class User
     public string FirstName { get; set; } = "";
     public string LastName { get; set; } = "";
     public string Email { get; set; } = "";
+}
+
+public class StudentUpdate
+{
+    public string StudentNumber { get; set; } = "";
+    public decimal? CurrentGpa { get; set; }
+    public string? EmergencyContactPhone { get; set; }
 }
