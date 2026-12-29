@@ -314,10 +314,57 @@ async Task<long?> GetSectionListNewAsync(int? currentTermId)
 }
 
 var currentTermId = await GetCurrentTermIdAsync();
-var elapsedOld = await GetSectionListAsync(currentTermId);
+// var elapsedOld = await GetSectionListAsync(currentTermId);
 var elapsedNew = await GetSectionListNewAsync(currentTermId);
-Console.WriteLine($"old elapsed milliseconds took {elapsedOld}");
+// Console.WriteLine($"old elapsed milliseconds took {elapsedOld}");
 Console.WriteLine($"new elapsed milliseconds took {elapsedNew}");
+
+// D06
+Console.WriteLine("=== D06 ===");
+
+async Task<IEnumerable<Section>> GetCurrentTermSections(int? currentTermId)
+{
+    if (!currentTermId.HasValue) return [];
+
+    await using var connection = new SqlConnection(connectionString);
+    var sql = """
+              SELECT
+                  s.Id,
+                  s.CourseId,
+                  s.TermId,
+                  s.SectionCode,
+                  s.Capacity,
+                  c.Id,
+                  c.DepartmentId,
+                  c.Code,
+                  c.Title,
+                  c.CreditHours
+              FROM delivery.Sections s
+              INNER JOIN academic.Courses c
+                ON s.CourseId = c.Id
+              WHERE s.TermId = @TermId
+              ORDER BY s.SectionCode ASC
+              """;
+
+    var sections = await connection.QueryAsync<Section, Course, Section>(
+        sql,
+        (section, course) =>
+        {
+            section.Course = course;
+            return section;
+        }, // this works because by default splitting happens on the first Id column from the right (c.Id)
+        new { TermId = currentTermId }
+    );
+
+    return sections;
+}
+
+var sections = await GetCurrentTermSections(currentTermId);
+
+foreach (var section in sections)
+{
+    Console.WriteLine($"{section.SectionCode} | {section.Course?.Title}");
+}
 
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
 record LoginUser(long Id, string FirstName, byte Status);
