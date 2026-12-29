@@ -613,6 +613,34 @@ foreach (var stat in termsStats)
     Console.WriteLine($"{stat.TermCode} | {stat.Enrolled} | {stat.Completed} | {stat.Failed} | {stat.AverageScore?.ToString("F2") ?? "N/A"}");
 }
 
+// D10
+Console.WriteLine("=== D10 ===");
+
+async Task<int> RetireCoursesAsync(string[] courses)
+{
+    await using var connection = new SqlConnection(connectionString);
+    var sql = """
+              UPDATE academic.Courses
+              SET IsActive = @Inactive
+              WHERE IsActive = @Active AND Code IN @Courses
+              """;
+
+    var coursesRetired = await connection.ExecuteAsync(sql, new
+    {
+        Courses = courses,
+        Inactive = 0,
+        Active = 1
+    });
+
+    return coursesRetired;
+}
+
+var firstCallRetiredCourses = await RetireCoursesAsync(["CS999", "OLD101", "OLD102"]);
+var secondCallRetiredCourses = await RetireCoursesAsync(["CS999", "OLD101", "OLD102"]);
+
+Console.WriteLine($"{firstCallRetiredCourses} courses retired");
+Console.WriteLine($"{secondCallRetiredCourses} courses retired");
+
 record CourseRow(string Code, string Title, decimal CreditHours, string DepartmentName);
 record LoginUser(long Id, string FirstName, byte Status);
 record CourseSummary(string Code, string Title, decimal CreditHours, int DepartmentId);
